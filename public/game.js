@@ -337,6 +337,12 @@ ui.copyLinkBtn.onclick = async () => {
   } catch (_) { prompt("Copy this invite link:", link); }
 };
 
+// Hide the "Download Android app" button inside the app itself and on iPhone/iPad (APKs don't run there)
+{
+  const apk = $("apkLink");
+  const insideApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  if (apk && (insideApp || /iPhone|iPad|iPod/i.test(navigator.userAgent))) apk.style.display = "none";
+}
 // PWA install prompt (Android Chrome "Add to Home screen")
 let deferredInstall = null;
 window.addEventListener("beforeinstallprompt", (e) => {

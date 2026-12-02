@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -43,3 +48,11 @@ jobs:
         with:
           name: skyriot-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish as latest release (homepage download button points here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk SKYRIOT.apk
+          TAG="build-${{ github.run_number }}"
+          MSG=$(git log -1 --pretty=%s)
+          gh release create "$TAG" SKYRIOT.apk --title "SKYRIOT build ${{ github.run_number }}" --notes "Latest Android build: $MSG" --latest

@@ -226,3 +226,9 @@ body.in-game #scoreboard { pointer-events: auto; cursor: pointer; }
 #rotateHint::before { content: "📱"; font-size: 64px; animation: tilt 1.6s ease-in-out infinite; }
 @keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (pointer: coarse) { #scoreboard, #killFeed { top: 48px !important; } }
+
+/* Android download button on the homepage */
+.apk-btn { display: block; margin-top: 10px; padding: 10px; text-align: center; border-radius: 10px; font-weight: 900; font-size: 12px; letter-spacing: 2px;
+  color: #22c55e; text-decoration: none; border: 1px solid rgba(34,197,94,.5); background: rgba(34,197,94,.1); }
+.apk-btn:active { transform: scale(.97); }
+@media (max-height: 540px) and (orientation: landscape) { .apk-btn { margin-top: 6px; padding: 8px; font-size: 11px; } }
