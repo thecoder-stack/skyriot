@@ -153,10 +153,11 @@ A full 6-player room downloads roughly **40–60 KB/s ≈ 150–200 MB per hour*
 
 | | PC | Android | Gamepad |
 |---|---|---|---|
-| Move | A / D | left stick | left stick |
+| Move | A / D (S = fast drop) | left stick | left stick |
 | Jetpack | W / Space / right-click | push left stick up, or 🚀 | A / LT |
-| Aim + fire | mouse + left-click | right stick (push past the dashed ring to fire) | right stick + RT |
-| Dash | Shift / Q | ⚡ | B / LB |
+| Aim | mouse, **or arrow keys** (8 directions + auto-aim onto nearby enemies) | right stick (push past the dashed ring to fire) | right stick + RT |
+| Fire | left-click · Enter · / · Right Shift | push right stick far | RT |
+| Dash | Left Shift / Q | ⚡ | B / LB |
 | Grenade | E / G | 💣 | Y |
 | Melee | F / V / middle-click | 👊 | RB |
 | Reload | R | ⟳ | X |

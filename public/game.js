@@ -359,18 +359,22 @@ const input = {
   left: false, right: false, up: false, down: false, fire: false,
   mouseX: 0, mouseY: 0, usingMouse: !isTouchDevice,
   moveX: 0, stickJet: false, btnJet: false, aimAngle: 0, rightActive: false, rightFire: false,
-  pad: null
+  pad: null, aimKeys: {}, kbAim: false, keyFire: false
 };
 
 window.addEventListener("keydown", (e) => {
   if (!state.running) return;
   const k = e.key.toLowerCase();
-  if (k === "a" || k === "arrowleft") input.left = true;
-  if (k === "d" || k === "arrowright") input.right = true;
-  if (k === "w" || k === "arrowup" || k === " ") { input.up = true; e.preventDefault(); }
-  if (k === "s" || k === "arrowdown") input.down = true;
+  if (k === "a") input.left = true;
+  if (k === "d") input.right = true;
+  if (k === "w" || k === " ") { input.up = true; e.preventDefault(); }
+  if (k === "s") input.down = true;
+  // Arrow keys = AIM (right hand), with aim-assist
+  if (k.startsWith("arrow")) { input.aimKeys[k] = true; input.usingMouse = false; input.kbAim = true; e.preventDefault(); }
+  // Fire keys near the arrows: Enter, / , Right Shift
+  if (k === "enter" || k === "/" || e.code === "ShiftRight") { input.keyFire = true; e.preventDefault(); }
   if (e.repeat) return;
-  if (k === "shift" || k === "q") tryDash();
+  if ((k === "shift" && e.code !== "ShiftRight") || k === "q") tryDash();
   if (k === "e" || k === "g") tryThrowGrenade();
   if (k === "r") tryReload();
   if (k === "f" || k === "v") tryMelee();
@@ -379,15 +383,17 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
-  if (k === "a" || k === "arrowleft") input.left = false;
-  if (k === "d" || k === "arrowright") input.right = false;
-  if (k === "w" || k === "arrowup" || k === " ") input.up = false;
-  if (k === "s" || k === "arrowdown") input.down = false;
+  if (k === "a") input.left = false;
+  if (k === "d") input.right = false;
+  if (k === "w" || k === " ") input.up = false;
+  if (k === "s") input.down = false;
+  if (k.startsWith("arrow")) input.aimKeys[k] = false;
+  if (k === "enter" || k === "/" || e.code === "ShiftRight") input.keyFire = false;
   if (k === "tab") state.showFullBoard = false;
 });
-window.addEventListener("blur", () => { input.left = input.right = input.up = input.down = input.fire = false; });
+window.addEventListener("blur", () => { input.left = input.right = input.up = input.down = input.fire = input.keyFire = false; input.aimKeys = {}; });
 
-ui.canvas.addEventListener("mousemove", (e) => { input.usingMouse = true; input.mouseX = e.clientX; input.mouseY = e.clientY; });
+ui.canvas.addEventListener("mousemove", (e) => { input.usingMouse = true; input.kbAim = false; input.mouseX = e.clientX; input.mouseY = e.clientY; });
 ui.canvas.addEventListener("mousedown", (e) => {
   if (!state.running) return;
   sfx.unlock(); input.usingMouse = true;
@@ -1684,6 +1690,12 @@ function render(time) {
     ctx.beginPath(); ctx.moveTo(m.x, m.y - 3);
     const len = sniper ? 900 : 260;
     ctx.lineTo(m.x + Math.cos(m.aim) * len, m.y - 3 + Math.sin(m.aim) * len); ctx.stroke();
+    if (input.kbAim) {
+      const rx = m.x + Math.cos(m.aim) * 150, ry = m.y - 3 + Math.sin(m.aim) * 150;
+      ctx.setLineDash([]); ctx.strokeStyle = state.hitMarker > 0 ? "#facc15" : "rgba(255,255,255,0.85)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(rx, ry, 9, 0, Math.PI * 2); ctx.moveTo(rx - 14, ry); ctx.lineTo(rx - 5, ry); ctx.moveTo(rx + 5, ry); ctx.lineTo(rx + 14, ry);
+      ctx.moveTo(rx, ry - 14); ctx.lineTo(rx, ry - 5); ctx.moveTo(rx, ry + 5); ctx.lineTo(rx, ry + 14); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1987,6 +1999,23 @@ function drawMinimap(vw, vh) {
 /* ============================================================================
    14. MASTER GAME LOOP
    ============================================================================ */
+// Keyboard aim-assist: if an enemy is within ~20° of where you point (and visible), lock onto them
+function aimAssist(m, ang) {
+  let best = null, bestD = Infinity;
+  for (const f of getAllFighters()) {
+    if (f.id === m.id || !f.alive) continue;
+    const d = Math.hypot(f.x - m.x, f.y - m.y);
+    if (d > 800) continue;
+    const a = Math.atan2(f.y - (m.y - 3), f.x - m.x);
+    const off = Math.abs(angDiff(a, ang));
+    if (off > 0.36) continue;
+    if (lineHitsWall(m.x, m.y - 3, f.x, f.y)) continue;
+    const score = off * 600 + d;
+    if (score < bestD) { bestD = score; best = a; }
+  }
+  return best;
+}
+
 let lastTime = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
@@ -2001,20 +2030,34 @@ function tick(now) {
   const pad = input.pad;
 
   // Aim
-  if (input.usingMouse) {
+  const ak = input.aimKeys;
+  const kx = (ak.arrowright ? 1 : 0) - (ak.arrowleft ? 1 : 0), ky = (ak.arrowdown ? 1 : 0) - (ak.arrowup ? 1 : 0);
+  if (kx || ky) {
+    // arrows pick one of 8 directions; aim swings there quickly, then aim-assist fine-tunes onto enemies
+    const target = Math.atan2(ky, kx);
+    m.kbBase = m.kbBase === undefined ? m.aim : m.kbBase;
+    m.kbBase += angDiff(target, m.kbBase) * Math.min(1, realDt * 16);
+    const lock = aimAssist(m, m.kbBase);
+    m.aim += angDiff(lock ?? m.kbBase, m.aim) * Math.min(1, realDt * (lock !== null ? 14 : 30));
+  } else if (input.kbAim && input.keyFire) {
+    const lock = aimAssist(m, m.aim);
+    if (lock !== null) m.aim += angDiff(lock, m.aim) * Math.min(1, realDt * 12);
+  } else if (input.kbAim) {
+    m.kbBase = m.aim; // hold last direction
+  } else if (input.usingMouse) {
     const vw = window.innerWidth, vh = window.innerHeight;
     const wx = state.cam.x + (input.mouseX - vw / 2) / state.cam.zoom;
     const wy = state.cam.y + (input.mouseY - vh / 2) / state.cam.zoom;
     m.aim = Math.atan2(wy - (m.y - 3), wx - m.x);
   } else if (pad && pad.aim !== null) m.aim = pad.aim;
   else if (input.rightActive) m.aim = input.aimAngle;
-  else if (Math.abs(m.vx) > 30 && !input.rightActive) m.aim = Math.cos(m.aim) * m.vx < 0 ? Math.PI - m.aim : m.aim; // face movement
+  else if (Math.abs(m.vx) > 30 && !input.rightActive && !input.kbAim) m.aim = Math.cos(m.aim) * m.vx < 0 ? Math.PI - m.aim : m.aim; // face movement
 
   const moveDir = clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.moveX + (pad ? pad.move : 0), -1, 1);
   const thrust = input.up || input.stickJet || input.btnJet || !!(pad && pad.jet);
   updateFighterPhysics(m, dt, moveDir, thrust, input.down || !!(pad && pad.down));
   sfx.jet(m.alive && m.thrust, m.overdrive > 0);
-  if (m.alive && !state.matchOver && (input.fire || input.rightFire || (pad && pad.fire))) fireWeapon(m, true);
+  if (m.alive && !state.matchOver && (input.fire || input.keyFire || input.rightFire || (pad && pad.fire))) fireWeapon(m, true);
 
   // footsteps & heartbeat
   if (m.alive && m.grounded && Math.abs(m.vx) > 80) { state.stepTimer -= dt; if (state.stepTimer <= 0) { sfx.step_(); state.stepTimer = 0.26; } }
