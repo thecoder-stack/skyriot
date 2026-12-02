@@ -9,13 +9,16 @@
    Firebase console → Project settings → Your apps → Web app → SDK config
    ============================================================================ */
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.firebasestorage.app",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000"
+  "projectId": "skyriot-82c0b",
+  "appId": "1:132611781454:web:6621bc573ee1d87fa5a41f",
+  "databaseURL": "https://skyriot-82c0b-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "storageBucket": "skyriot-82c0b.firebasestorage.app",
+  "apiKey": "AIzaSyBXrbyXQtLBdFUdzktyJNoxlkWOUeBWELk",
+  "authDomain": "skyriot-82c0b.firebaseapp.com",
+  "messagingSenderId": "132611781454",
+  "measurementId": "G-ES2PPK01F1",
+  "projectNumber": "132611781454",
+  "version": "2"
 };
 const FIREBASE_SDK = "13.4.0";
 
