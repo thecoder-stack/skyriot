@@ -49,6 +49,15 @@ async function loadFirebase() {
   return FB;
 }
 
+// Older Android WebViews / Safari < 16 lack ctx.roundRect → polyfill so the game never crashes there
+if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    r = Math.min(typeof r === "number" ? r : (r && r[0]) || 0, w / 2, h / 2);
+    this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+  };
+}
+
 /* ============================================================================
    2. CONSTANTS, WEAPONS & ARENA
    ============================================================================ */
@@ -344,20 +353,22 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
    ============================================================================ */
 const ctx = ui.canvas.getContext("2d");
 const isTouchDevice = "ontouchstart" in window || navigator.maxTouchPoints > 0;
+const isPhoneLike = window.matchMedia ? window.matchMedia("(pointer: coarse)").matches : isTouchDevice;
 
+let maxParticles = 900, lowFx = false;
 const state = {
   running: false, mode: "bots", roomId: "", myId: "p_" + Math.random().toString(36).slice(2, 10),
   me: null, remotes: {}, bots: [], bullets: [], grenades: [], particles: [], floatTexts: [],
   afterimages: [], gibs: [], rings: [], flashes: [], pickups: {},
   cam: { x: 1200, y: 700, shake: 0, zoom: 1, baseZoom: 1 },
-  hitMarker: 0, lastSync: 0, matchOver: false, unsubs: [], touchVisible: isTouchDevice,
+  hitMarker: 0, lastSync: 0, matchOver: false, unsubs: [], touchVisible: isPhoneLike,
   round: 0, killTarget: 15, timeScale: 1, slowmo: 0, firstBlood: false, outbox: [], seq: 0,
   joinedAt: 0, stepTimer: 0, heartTimer: 0, showFullBoard: false
 };
 
 const input = {
   left: false, right: false, up: false, down: false, fire: false,
-  mouseX: 0, mouseY: 0, usingMouse: !isTouchDevice,
+  mouseX: 0, mouseY: 0, usingMouse: !isPhoneLike,
   moveX: 0, stickJet: false, btnJet: false, aimAngle: 0, rightActive: false, rightFire: false,
   pad: null, aimKeys: {}, kbAim: false, keyFire: false
 };
@@ -393,8 +404,12 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", () => { input.left = input.right = input.up = input.down = input.fire = input.keyFire = false; input.aimKeys = {}; });
 
-ui.canvas.addEventListener("mousemove", (e) => { input.usingMouse = true; input.kbAim = false; input.mouseX = e.clientX; input.mouseY = e.clientY; });
+let lastTouchAt = 0;
+window.addEventListener("touchstart", () => { lastTouchAt = performance.now(); }, { capture: true, passive: true });
+const isGhostMouse = () => performance.now() - lastTouchAt < 1000;
+ui.canvas.addEventListener("mousemove", (e) => { if (isGhostMouse()) return; input.usingMouse = true; input.kbAim = false; input.mouseX = e.clientX; input.mouseY = e.clientY; });
 ui.canvas.addEventListener("mousedown", (e) => {
+  if (isGhostMouse()) return;
   if (!state.running) return;
   sfx.unlock(); input.usingMouse = true;
   if (e.button === 0) input.fire = true;
@@ -511,6 +526,10 @@ ui.fullscreenBtn.onclick = async () => {
   } catch (_) {}
 };
 ui.leaveBtn.onclick = () => leaveMatch();
+ui.scoreboard.addEventListener("touchstart", (e) => { e.preventDefault(); state.showFullBoard = !state.showFullBoard; }, { passive: false });
+ui.scoreboard.addEventListener("click", () => { state.showFullBoard = !state.showFullBoard; });
+if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) ui.fullscreenBtn.style.display = "none";
+const buzz = (p) => { try { if (isPhoneLike && navigator.vibrate) navigator.vibrate(p); } catch (_) {} };
 
 /* ============================================================================
    6. HELPERS & ENTITY CREATION
@@ -578,7 +597,7 @@ function spawnParticles(x, y, color, count = 10, speed = 220, size = 3.5, grav =
     const life = 0.25 + Math.random() * 0.35;
     state.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, maxLife: life, color, size: size * (0.6 + Math.random() * 0.7), grav });
   }
-  if (state.particles.length > 900) state.particles.splice(0, state.particles.length - 900);
+  if (state.particles.length > maxParticles) state.particles.splice(0, state.particles.length - maxParticles);
 }
 function spawnShell(f) {
   const back = Math.cos(f.aim) >= 0 ? -1 : 1;
@@ -693,6 +712,19 @@ function countdownIntro() {
   tickN();
 }
 
+document.addEventListener("visibilitychange", () => {
+  if (!state.running || !state.me) return;
+  if (document.hidden) {
+    input.left = input.right = input.up = input.down = input.fire = input.keyFire = input.btnJet = input.stickJet = false;
+    input.aimKeys = {}; input.moveX = 0; sfx.jet(false);
+    if (state.mode === "online" && FB) FB.update(R(`rooms/${state.roomId}/players/${state.myId}`), { aw: true, t: FB.serverTimestamp() }).catch(() => {});
+  } else {
+    state.me.invuln = Math.max(state.me.invuln, 1.5);
+    lastTime = performance.now();
+    if (state.mode === "online" && FB) { lastSent = {}; pushMyPlayerState(true); }
+  }
+});
+
 function leaveMatch() {
   state.running = false;
   sfx.jet(false);
@@ -723,12 +755,30 @@ function connectFirebaseRoom(roomId) {
   const feedRef = R(`${base}/feed`);
   const pickupsRef = R(`${base}/pickups`);
   const metaRef = R(`${base}/meta`);
-  state.joinedAt = serverNow() - 500;
+  state.joinedAt = serverNow() - 500; state.joinedPerf = performance.now();
 
-  FB.onDisconnect(myRef).remove();
-  FB.onDisconnect(hitsRef).remove();
-  FB.onDisconnect(killsRef).remove();
+  const armDisconnect = () => {
+    FB.onDisconnect(myRef).remove();
+    FB.onDisconnect(hitsRef).remove();
+    FB.onDisconnect(killsRef).remove();
+  };
+  armDisconnect();
+  FB.update(myRef, { j: FB.serverTimestamp() }).catch(() => {});
   pushMyPlayerState(true);
+  // Phone switched Wi-Fi <-> 4G / laptop slept: Firebase removed us on disconnect -> re-arm & resend FULL state
+  let wasConnected = true;
+  state.unsubs.push(FB.onValue(R(".info/connected"), (s) => {
+    const on = s.val() === true;
+    if (on && !wasConnected && state.running) {
+      armDisconnect(); lastSent = {};
+      FB.update(myRef, { j: FB.serverTimestamp() }).catch(() => {});
+      pushMyPlayerState(true); showBanner("🔄 RECONNECTED", 1500);
+    } else if (!on && wasConnected && state.running) showBanner("📡 CONNECTION LOST — RECONNECTING…", 4000);
+    wasConnected = on;
+  }));
+  // Heartbeat on a timer (keeps running when the tab is in the background, unlike the game loop)
+  const hb = setInterval(() => { if (state.running && FB) FB.update(myRef, { t: FB.serverTimestamp(), aw: document.hidden }).catch(() => {}); }, 4000);
+  state.unsubs.push(() => clearInterval(hb));
   showBanner(`CONNECTED TO ${roomId} — FIRST TO ${state.killTarget}!`);
 
   state.unsubs.push(FB.onValue(metaRef, (s) => {
@@ -742,6 +792,7 @@ function connectFirebaseRoom(roomId) {
     for (const [id, p] of Object.entries(data)) {
       if (id === state.myId) continue;
       if (p.t && now - p.t > STALE_MS) continue;   // ghost from a crashed tab
+      if (!p.n) continue;                            // half-written record (player mid-reconnect) → wait for the full one
       activeIds.add(id);
       if (!state.remotes[id]) {
         const f = createFighter(id, p.n || "PLAYER", p.c || "#f43f5e", false);
@@ -759,6 +810,9 @@ function connectFirebaseRoom(roomId) {
       r.tAim = p.a || 0; r.hp = p.hp ?? 100; r.shield = p.sh ?? 0; r.alive = p.al !== false;
       r.weapon = WEAPONS[p.w] ? p.w : "rifle"; r.thrust = !!p.th; r.kills = p.k || 0; r.deaths = p.d || 0;
       r.streak = p.st || 0; r.overdrive = p.od ? 1 : 0; r.round = p.r || 0; r.invuln = p.iv ? 0.5 : 0;
+      r.away = !!p.aw;
+      if (p.t !== r.lastT) { r.lastT = p.t; r.lastHeard = performance.now(); }
+      r.joinT = p.j || Infinity;
       if (wasAlive && !r.alive) { spawnGibs(r); spawnParticles(r.x, r.y, r.color, 26, 300, 4.5); sfx.death(); }
       if (!wasAlive && r.alive) { r.x = r.tx; r.y = r.ty; }
       if (Math.hypot(r.tx - r.x, r.ty - r.y) > 260) { r.x = r.tx; r.y = r.ty; } // teleport / respawn snap
@@ -776,6 +830,15 @@ function connectFirebaseRoom(roomId) {
     }
     for (const id of Object.keys(state.remotes)) {
       if (!activeIds.has(id)) { addFeed(`${state.remotes[id].name} left`, "#94a3b8"); delete state.remotes[id]; }
+    }
+    // Two people joined a 5/6 room at the same moment -> the LAST one to join steps out
+    const mine = data[state.myId];
+    if (mine && mine.j && performance.now() - state.joinedPerf < 8000) {
+      const all = [[state.myId, mine.j], ...Object.values(state.remotes).map((r) => [r.id, r.joinT])]
+        .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
+      if (all.length > MAX_PLAYERS && all.findIndex((x) => x[0] === state.myId) >= MAX_PLAYERS) {
+        leaveMatch(); alert(`Room filled up (${MAX_PLAYERS}/${MAX_PLAYERS}) just as you joined. Try another room code.`);
+      }
     }
   }));
 
@@ -833,7 +896,7 @@ function pushMyPlayerState(force = false) {
   const full = {
     n: m.name, c: m.color, x: Math.round(m.x), y: Math.round(m.y), vx: Math.round(m.vx / 10) * 10, vy: Math.round(m.vy / 10) * 10,
     a: Number(m.aim.toFixed(2)), hp: Math.round(m.hp), sh: Math.round(m.shield), al: m.alive, w: m.weapon,
-    th: m.thrust, k: m.kills, d: m.deaths, st: m.streak, od: m.overdrive > 0, iv: m.invuln > 0, r: state.round
+    th: m.thrust, k: m.kills, d: m.deaths, st: m.streak, od: m.overdrive > 0, iv: m.invuln > 0, r: state.round, aw: document.hidden
   };
   const delta = {};
   for (const k in full) if (force || full[k] !== lastSent[k]) delta[k] = full[k];
@@ -996,7 +1059,7 @@ function triggerExplosion(x, y, radius, maxDmg, ownerId, weaponKey, authoritativ
 }
 
 function deliverHit(attackerId, target, dmg, weaponKey, kx, ky) {
-  if (!target.alive || target.invuln > 0) return;
+  if (!target.alive || target.invuln > 0 || target.away) return;
   const attacker = getFighterById(attackerId);
   const attackerName = attacker ? attacker.name : "Enemy";
   if (attackerId === state.myId && target.id !== state.myId) {
@@ -1016,11 +1079,12 @@ function weaponLabel(k) { return k === "grenade" ? "💣" : k === "melee" ? "�
 
 function applyDamageToMe(dmg, fromId, fromName, weaponKey, kx, ky) {
   const m = state.me;
-  if (!m || !m.alive || m.invuln > 0 || state.matchOver) return;
+  if (!m || !m.alive || m.invuln > 0 || state.matchOver || document.hidden) return;
   m.vx += kx; m.vy += ky;
   state.cam.shake = Math.max(state.cam.shake, 5);
   spawnParticles(m.x, m.y, "#f43f5e", 8, 180, 3);
   ui.hurtFlash.style.opacity = 1; setTimeout(() => (ui.hurtFlash.style.opacity = 0), 90);
+  buzz(25);
   sfx.hurt();
   let rem = dmg;
   if (m.shield > 0) { const a = Math.min(m.shield, rem); m.shield -= a; rem -= a; }
@@ -1052,7 +1116,7 @@ function killFighter(victim, fromId, fromName, weaponKey) {
   state.rings.push({ x: victim.x, y: victim.y, r: 8, max: 70, life: 0.3, maxLife: 0.3, color: victim.color });
   const isMe = victim.id === state.myId;
   if (isMe) {
-    sfx.death();
+    sfx.death(); buzz([60, 40, 140]);
     ui.respawnKiller.textContent = fromId === victim.id ? "Self-eliminated 🤦" : `Eliminated by ${fromName} [${weaponLabel(weaponKey)}]`;
     if (!state.matchOver) ui.respawnOverlay.classList.remove("hidden");
   } else sfx.death();
@@ -1087,7 +1151,7 @@ function awardMyKill(bonus, victimName) {
   const m = state.me;
   const totalBefore = getAllFighters().reduce((s, f) => s + f.kills, 0);
   registerKill(m, bonus);
-  sfx.kill();
+  sfx.kill(); buzz(40);
   const names = { 2: "DOUBLE KILL", 3: "TRIPLE KILL", 4: "QUAD KILL", 5: "RAMPAGE!!" };
   if (m.multi >= 2) { announce(names[Math.min(5, m.multi)]); sfx.multikill(m.multi); }
   else if (!state.firstBlood && totalBefore === 0) { announce("FIRST BLOOD"); sfx.multikill(1); }
@@ -1177,12 +1241,15 @@ function updateFighterPhysics(f, dt, moveDir, thrusting, fastDrop) {
 
   // Horizontal movement — frame-rate independent damping: v *= k^dt
   const speedMult = f.overdrive > 0 ? 1.38 : 1;
-  const maxSpeed = 370 * speedMult;
+  const maxSpeed = 400 * speedMult;
   const accel = f.grounded ? 2600 : 1750;
   if (Math.abs(moveDir) > 0.08) {
-    f.vx += moveDir * accel * dt;
-    if (Math.abs(f.vx) > maxSpeed * Math.abs(moveDir) && Math.sign(f.vx) === Math.sign(moveDir)) {
-      f.vx += (Math.sign(moveDir) * maxSpeed * Math.abs(moveDir) - f.vx) * Math.min(1, dt * 8);
+    const target = moveDir * maxSpeed;               // analog stick: half push = half speed
+    if (Math.sign(f.vx) !== Math.sign(moveDir) || Math.abs(f.vx) < Math.abs(target)) {
+      f.vx += moveDir * accel * dt;                  // accelerate up to the cap, never past it
+      if (Math.sign(f.vx) === Math.sign(moveDir) && Math.abs(f.vx) > Math.abs(target)) f.vx = target;
+    } else {
+      f.vx += (target - f.vx) * Math.min(1, dt * 6);   // extra speed from dash/knockback bleeds off smoothly
     }
   } else {
     f.vx *= Math.pow(f.grounded ? 0.0005 : 0.14, dt);
@@ -1299,16 +1366,20 @@ function claimPickup(f, pk) {
 }
 
 function updatePickups() {
-  if (!isRoomHost()) return;
-  const now = serverNow();
+  const now = serverNow(), nowP = performance.now();
   for (const spot of PICKUP_SPOTS) {
     const pk = state.pickups[spot.id];
-    if (pk && !pk.active && pk.respawnAt && now >= pk.respawnAt) {
-      pk.active = true; pk.type = spot.pool[Math.floor(Math.random() * spot.pool.length)]; pk.respawnAt = 0;
-      if (state.mode === "online" && FB) {
-        FB.update(R(`rooms/${state.roomId}/pickups/${pk.id}`), { active: true, type: pk.type, respawnAt: 0, x: pk.x, y: pk.y, id: pk.id }).catch(() => {});
-      }
-    }
+    if (!pk || pk.active || !pk.respawnAt || now < pk.respawnAt) continue;
+    const newType = spot.pool[Math.floor(Math.random() * spot.pool.length)];
+    if (state.mode !== "online" || !FB) { pk.active = true; pk.type = newType; pk.respawnAt = 0; continue; }
+    if (pk.pending || nowP - (pk.lastTry || 0) < 1500) continue;
+    pk.lastTry = nowP; pk.pending = true;
+    // any player can bring it back (works even if the "host" phone is in the background)
+    FB.runTransaction(R(`rooms/${state.roomId}/pickups/${pk.id}`), (cur) => {
+      if (!cur) return { id: pk.id, x: pk.x, y: pk.y, type: newType, active: true, respawnAt: 0 };
+      if (cur.active || serverNow() < (cur.respawnAt || 0)) return;
+      return { ...cur, active: true, type: newType, respawnAt: 0 };
+    }).then(() => { pk.pending = false; }).catch(() => { pk.pending = false; });
   }
 }
 
@@ -1415,7 +1486,7 @@ function updateProjectiles(dt) {
       }
       if (hit) break;
       for (const f of fighters) {
-        if (!f.alive || f.id === b.ownerId) continue;
+        if (!f.alive || f.away || f.id === b.ownerId) continue;
         if (Math.abs(b.x - f.x) < 16 && Math.abs(b.y - f.y) < 22) {
           hit = true;
           if (b.explosive > 0) triggerExplosion(b.x, b.y, b.explosive, b.dmg, b.ownerId, b.weapon, b.authoritative);
@@ -1826,6 +1897,7 @@ function drawFighter(f, time) {
     ctx.beginPath(); ctx.arc(0, 0, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   if (f.invuln > 0) ctx.globalAlpha = 0.55 + Math.sin(time * 0.04) * 0.35;
+  if (f.away) ctx.globalAlpha = 0.3;
 
   // tilt with horizontal velocity (feels great when flying)
   const tilt = clamp(f.vx / 1600, -0.22, 0.22);
@@ -1901,7 +1973,7 @@ function drawFighter(f, time) {
   ctx.save(); ctx.translate(f.x, f.y);
   ctx.font = "800 11px system-ui"; ctx.textAlign = "center";
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.6)";
-  const label = (f.streak >= 3 ? "👑 " : "") + f.name;
+  const label = (f.away ? "💤 AFK · " : f.streak >= 3 ? "👑 " : "") + f.name;
   ctx.strokeText(label, 0, -40);
   ctx.fillStyle = f.streak >= 3 ? "#facc15" : f.id === state.myId ? "#7dd3fc" : "#fff";
   ctx.fillText(label, 0, -40);
@@ -1942,9 +2014,9 @@ function drawOffscreenIndicators(vw, vh) {
 }
 
 function drawMinimap(vw, vh) {
-  if (state.touchVisible && vw < 900) return; // keep the right stick clear on phones
-  const mw = vw < 700 ? 116 : 164, mh = (mw / WORLD_W) * WORLD_H;
-  const mx = vw - mw - 12, my = vh - mh - 14;
+  const touch = state.touchVisible;
+  const mw = touch ? Math.min(120, vw * 0.15) : vw < 700 ? 116 : 164, mh = (mw / WORLD_W) * WORLD_H;
+  const mx = touch ? (vw - mw) / 2 : vw - mw - 12, my = touch ? 6 : vh - mh - 14;
   const sx = mw / WORLD_W, sy = mh / WORLD_H;
   ctx.save(); ctx.translate(mx, my);
   ctx.fillStyle = "rgba(7, 11, 20, 0.78)"; ctx.strokeStyle = "rgba(56, 189, 248, 0.35)"; ctx.lineWidth = 1.5;
@@ -2016,12 +2088,29 @@ function aimAssist(m, ang) {
   return best;
 }
 
-let lastTime = performance.now();
+let lastTime = performance.now(), fpsEma = 1 / 60, slowFor = 0, lastSweep = 0;
+function enableLowFx() {
+  lowFx = true; maxParticles = 280;
+  try { Object.defineProperty(ctx, "shadowBlur", { configurable: true, get: () => 0, set: () => {} }); } catch (_) {}
+  showBanner("⚙️ LOW-POWER MODE: effects reduced for smoother play", 2200);
+}
 function tick(now) {
   requestAnimationFrame(tick);
-  const realDt = Math.min((now - lastTime) / 1000, 0.05);
+  const rawDt = (now - lastTime) / 1000;
+  const realDt = Math.min(rawDt, 0.05);
   lastTime = now;
   if (!state.running || !state.me) return;
+  // Weak phone? If we average under ~35 fps for 3 s, switch off glow effects and cut particles
+  fpsEma = fpsEma * 0.97 + rawDt * 0.03;
+  if (!lowFx && fpsEma > 0.0285 && rawDt < 1) { slowFor += rawDt; if (slowFor > 3) enableLowFx(); } else slowFor = 0;
+  // Remove players whose heartbeat stopped (app killed / lost signal) even if nobody else is sending updates
+  if (state.mode === "online" && now - lastSweep > 2000) {
+    lastSweep = now;
+    for (const id of Object.keys(state.remotes)) {
+      const r = state.remotes[id];
+      if (r.lastHeard && now - r.lastHeard > STALE_MS + 5000) { addFeed(`${r.name} lost connection`, "#94a3b8"); delete state.remotes[id]; }
+    }
+  }
 
   if (state.slowmo > 0) { state.slowmo -= realDt; state.timeScale = 0.3; } else state.timeScale = 1;
   const dt = realDt * state.timeScale;
@@ -2099,4 +2188,4 @@ function tick(now) {
 requestAnimationFrame(tick);
 
 // Expose a tiny debug handle (handy for testing from the browser console)
-window.SKYRIOT = { state, settings, startMatch, leaveMatch };
+window.SKYRIOT = { state, settings, startMatch, leaveMatch, get lowFx() { return lowFx; } };
