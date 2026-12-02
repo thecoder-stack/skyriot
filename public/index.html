@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#060a14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>SKYRIOT — Neon Jetpack Brawl</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ======================= LOBBY ======================= -->
+  <div id="lobby" class="screen">
+    <canvas id="lobbyBg"></canvas>
+    <div class="lobby-card">
+      <div class="logo">
+        <span class="logo-sky">SKY</span><span class="logo-riot">RIOT</span>
+      </div>
+      <div class="tagline">NEON JETPACK BRAWL · 2–6 PLAYERS</div>
+
+      <div id="fbNotice" class="notice hidden">
+        ⚠️ Online mode needs your Firebase config in <b>game.js</b>. Bot mode works right now.
+      </div>
+
+      <label class="lbl">CALLSIGN</label>
+      <input id="playerName" maxlength="12" autocomplete="off" spellcheck="false" />
+
+      <label class="lbl">SUIT COLOR</label>
+      <div id="colorPicker" class="color-picker"></div>
+
+      <label class="lbl">KILLS TO WIN</label>
+      <div class="seg" id="killSeg">
+        <button data-v="10">10</button><button data-v="15" class="on">15</button><button data-v="25">25</button>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="online">🌐 PLAY WITH FRIENDS</button>
+        <button class="tab" data-tab="bots">🤖 PRACTICE VS BOTS</button>
+      </div>
+
+      <div id="tab-online" class="tab-body">
+        <label class="lbl">ROOM CODE <span class="hint">(share it with your squad)</span></label>
+        <div class="row">
+          <input id="roomCode" maxlength="10" autocomplete="off" spellcheck="false" placeholder="SQUAD1" />
+          <button id="randomRoomBtn" class="btn ghost" title="Random code">🎲</button>
+          <button id="copyLinkBtn" class="btn ghost" title="Copy invite link">🔗</button>
+        </div>
+        <button id="joinOnlineBtn" class="btn primary big">JOIN ROOM</button>
+      </div>
+
+      <div id="tab-bots" class="tab-body hidden">
+        <label class="lbl">BOTS</label>
+        <div class="seg" id="botCountSeg">
+          <button data-v="1">1</button><button data-v="2">2</button><button data-v="3" class="on">3</button><button data-v="4">4</button><button data-v="5">5</button>
+        </div>
+        <label class="lbl">DIFFICULTY</label>
+        <div class="seg" id="botDiffSeg">
+          <button data-v="easy">EASY</button><button data-v="normal" class="on">NORMAL</button><button data-v="hard">HARD</button>
+        </div>
+        <button id="playBotsBtn" class="btn primary big">DEPLOY</button>
+      </div>
+
+      <details class="controls">
+        <summary>🎮 CONTROLS</summary>
+        <div class="ctrl-grid">
+          <div><b>PC</b></div><div></div>
+          <div>Move</div><div>A / D</div>
+          <div>Jetpack</div><div>W · Space · Right-click</div>
+          <div>Aim / Shoot</div><div>Mouse / Left-click</div>
+          <div>Dash</div><div>Shift / Q</div>
+          <div>Grenade</div><div>E / G</div>
+          <div>Melee punch</div><div>F / V</div>
+          <div>Reload</div><div>R</div>
+          <div>Emotes</div><div>1 · 2 · 3 · 4</div>
+          <div>Scoreboard</div><div>Tab</div>
+          <div><b>Android</b></div><div></div>
+          <div>Left stick</div><div>Move (push up = fly)</div>
+          <div>Right stick</div><div>Aim, push far = fire</div>
+          <div>Buttons</div><div>Jet · Dash · Nade · Punch · Reload</div>
+        </div>
+      </details>
+      <div class="foot">v1.0 · <span id="installHint"></span></div>
+    </div>
+  </div>
+
+  <!-- ======================= GAME ======================= -->
+  <div id="gameContainer" class="hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hudTop">
+      <div class="hud-pill" id="hudRoom">ROOM</div>
+      <div class="hud-pill" id="hudPlayers">1/6</div>
+      <div class="hud-pill" id="hudTarget">FIRST TO 15</div>
+      <div class="hud-btns">
+        <button id="musicBtn" class="icon-btn" title="Music">🎵</button>
+        <button id="muteBtn" class="icon-btn" title="Sound">🔊</button>
+        <button id="touchToggleBtn" class="icon-btn" title="Touch controls">🕹️</button>
+        <button id="fullscreenBtn" class="icon-btn" title="Fullscreen">⛶</button>
+        <button id="leaveBtn" class="icon-btn danger" title="Leave">✕</button>
+      </div>
+    </div>
+
+    <div id="killFeed"></div>
+    <div id="scoreboard"></div>
+    <div id="banner" class="hidden"></div>
+    <div id="announcer" class="hidden"></div>
+    <div id="vignette"></div>
+    <div id="hurtFlash"></div>
+
+    <div id="hudBottom">
+      <div class="stat">
+        <div class="stat-lbl">HP <span id="hpText">100</span></div>
+        <div class="bar"><div id="hpBar" class="fill hp"></div></div>
+        <div id="shieldGroup" style="display:none">
+          <div class="stat-lbl">SHIELD <span id="shieldText">0</span></div>
+          <div class="bar thin"><div id="shieldBar" class="fill shield"></div></div>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="stat-lbl">JET FUEL <span id="fuelText">100%</span></div>
+        <div class="bar"><div id="fuelBar" class="fill fuel"></div></div>
+      </div>
+      <div class="stat weapon">
+        <div id="weaponName">PULSE RIFLE</div>
+        <div id="ammoText">30 / ∞</div>
+        <div class="mini-row"><span id="nadeText">💣 2</span><span id="dashText">⚡ READY</span><span id="meleeText">👊 READY</span></div>
+      </div>
+    </div>
+
+    <!-- Touch controls -->
+    <div id="touchLayer" class="hidden">
+      <div id="leftZone" class="stick-zone"><div class="stick-ring"></div><div id="leftKnob" class="knob"></div></div>
+      <div id="rightZone" class="stick-zone right"><div class="stick-ring"></div><div id="rightKnob" class="knob red"></div></div>
+      <div class="touch-btns left">
+        <button id="btnJet" class="tbtn big">🚀</button>
+        <button id="btnDash" class="tbtn">⚡</button>
+      </div>
+      <div class="touch-btns right">
+        <button id="btnNade" class="tbtn">💣<span id="touchNadeCount">2</span></button>
+        <button id="btnMelee" class="tbtn">👊</button>
+        <button id="btnReload" class="tbtn">⟳</button>
+        <button id="btnEmote" class="tbtn small">😎</button>
+      </div>
+    </div>
+
+    <div id="respawnOverlay" class="overlay hidden">
+      <div class="ov-title">WASTED</div>
+      <div id="respawnKiller">Eliminated</div>
+      <div class="ov-timer">Respawn in <span id="respawnTimer">3</span></div>
+    </div>
+
+    <div id="victoryOverlay" class="overlay hidden">
+      <div class="ov-title gold">🏆 VICTORY 🏆</div>
+      <div id="victoryWinner"></div>
+      <div id="victoryScores"></div>
+      <div class="ov-timer">Next round starting…</div>
+    </div>
+  </div>
+
+  <div id="rotateHint">↻ Rotate your phone to landscape</div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "skyriot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SKYRIOT — 2–6 player neon jetpack brawl (web + Android)",
+  "scripts": {
+    "serve": "npx --yes http-server public -p 8080 -c-1",
+    "deploy": "firebase deploy --only hosting,database",
+    "deploy:hosting": "firebase deploy --only hosting",
+    "android:add": "npx cap add android",
+    "android:sync": "npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:apk": "npx cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0"
+  }
+}

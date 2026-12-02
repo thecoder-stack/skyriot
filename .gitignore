@@ -1,0 +1,7 @@
+node_modules/
+android/
+.firebase/
+*.log
+SKYRIOT.apk
+apk-download/
+.DS_Store

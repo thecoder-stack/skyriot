@@ -1,0 +1,9 @@
+{
+  "appId": "com.skyriot.game",
+  "appName": "SKYRIOT",
+  "webDir": "public",
+  "android": {
+    "backgroundColor": "#060a14",
+    "allowMixedContent": false
+  }
+}

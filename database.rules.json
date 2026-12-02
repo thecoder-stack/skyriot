@@ -1,0 +1,24 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[A-Z0-9_-]{1,10}$/)",
+        ".write": "$room.matches(/^[A-Z0-9_-]{1,10}$/)",
+        "players": {
+          "$pid": {
+            ".validate": "$pid.matches(/^p_[a-z0-9]{4,12}$/)",
+            "n": { ".validate": "newData.isString() && newData.val().length <= 12" },
+            "hp": { ".validate": "newData.isNumber() && newData.val() <= 100" }
+          }
+        },
+        "hits": {
+          "$victim": {
+            "$hit": { ".validate": "newData.child('dmg').isNumber() && newData.child('dmg').val() <= 140" }
+          }
+        }
+      }
+    }
+  }
+}
